@@ -1,0 +1,950 @@
+---
+title: "Stroke_Analysis"
+output:
+  html_document:
+    code_folding: hide
+date: "2025-10-29"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(poLCA)
+library(scatterplot3d)
+library(MASS)
+library(dplyr)
+library(tidyr)
+library(purrr)
+```
+
+```{r}
+cleaned_data <- read.csv("~/Desktop/cleaned_data.csv")
+```
+
+
+
+```{r}
+cleaned_data_lca <- cleaned_data %>%
+  mutate(across(Q79_1:Q79_18, ~ ifelse(. == 0, 1, 2))) 
+```
+
+
+
+```{r}
+q79_vars <- paste0("Q79_", 1:18)
+
+cleaned_data_lca[q79_vars] <- lapply(
+  cleaned_data_lca[q79_vars],
+  function(x) {
+    current_label <- attr(x, "label")  
+    x <- factor(x, levels = c(1, 2)) 
+    attr(x, "label") <- current_label  
+    x
+  }
+)
+```
+
+
+```{r}
+f <- cbind(Q79_1, Q79_2, Q79_3, Q79_4, Q79_5, Q79_6, Q79_7, Q79_8,
+           Q79_9, Q79_10, Q79_11, Q79_12, Q79_13, Q79_14, Q79_15,
+           Q79_16, Q79_17, Q79_18) ~ 1
+```
+
+
+
+```{r}
+
+set.seed(1234)
+lca_results <- list()
+
+for (k in 2:5) {
+  lca_results[[k]] <- poLCA(f, data = cleaned_data_lca, nclass = k, 
+                            maxiter = 5000, 
+                            na.rm = FALSE, 
+                            graphs = TRUE)
+}
+```
+```{r}
+data.frame(
+  Classes = 2:5,
+  AIC = sapply(lca_results[2:5], function(x) x$aic),
+  BIC = sapply(lca_results[2:5], function(x) x$bic)
+)
+```
+
+
+```{r}
+best_model <- lca_results[[2]]  
+cleaned_data_lca$class <- best_model$predclass
+table(cleaned_data_lca$class)
+```
+
+
+```{r}
+
+library(dplyr)
+library(fmsb)
+library(scales)
+
+
+```
+
+
+```{r}
+radar_data <- cleaned_data_lca %>%
+  group_by(class) %>%   # or class_label if you have that column
+  summarise(across(Q79_1:Q79_18, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+```
+
+```{r}
+colnames(radar_data)[-1] <- c(
+  "Arm Strengthening", "Leg Strengthening", "Biking", "Treadmill/Walking", "Jogging/Running", "Elliptical", "NuStep", "Boxing", "Swimming", "Zumba", "Yoga", "Dancing", 
+  "Hiking", "Team Sports", "Tai Chi", "Active Video Gaming", "Other","None"
+)
+```
+
+```{r}
+plot_radar_by_class <- function(class_name) {
+  class_row <- radar_data[radar_data$class == class_name, -1]
+  
+  # Format for fmsb: [max row; min row; data row]
+  plot_data <- rbind(rep(1, ncol(class_row)),  # max values
+                     rep(0, ncol(class_row)),  # min values
+                     class_row)
+  
+  colnames(plot_data) <- names(class_row)
+  
+  radarchart(plot_data,
+             axistype = 1,
+             pcol = "#4DB6AC",
+             pfcol = alpha("#4DB6AC", 0.3),
+             plwd = 2,
+             plty = 1,
+             cglcol = "grey",
+             cglty = 1,
+             axislabcol = "grey",
+             caxislabels = seq(0, 1, 0.2),
+             cglwd = 0.8,
+             vlcex = 0.7,
+             title = paste("Activity Preference —", class_name))
+}
+```
+
+```{r}
+unique_classes <- unique(na.omit(radar_data$class))
+
+# Option 1: Show all side-by-side (if you have 2–3 classes)
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+}
+```
+
+
+
+```{r}
+
+# Extract all probabilities for the "Yes" response (assuming coded 2)
+prob_table <- map_dfr(names(best_model$probs), function(var) {
+  tibble(
+    Variable = var,
+    Class1_Prob_Yes = best_model$probs[[var]][2, 1],
+    Class2_Prob_Yes = best_model$probs[[var]][2, 2]
+  )
+})
+
+prob_table
+```
+# Basic summary tables
+
+```{r,results='asis'}
+library(arsenal)
+table_baseline <- tableby(~ Age + Q4 + Q5 +Q6 + Q79_1 + Q79_2 + Q79_3 + Q79_4 + Q79_5 + Q79_6 + Q79_7 + Q79_8 +Q79_9 +Q79_10 +Q79_11 +Q79_12 +Q79_13 +Q79_14 +Q79_15 +Q79_16 +Q79_17 +Q79_18,
+                     data = cleaned_data_lca)
+
+summary(table_baseline, title = "Summary Table for Baseline Information")
+```
+
+
+
+
+## Link membership with demographic 
+
+```{r,results='asis'}
+table_lca <- tableby(class ~ Age + Q4 + Q5 +Q6 + Q7_1 + Q7_2 + Q7_3 + Q7_4 + Q7_5 + Q7_6 + Q7_7 + Q8 + Q9
+                     + Q10_1 + Q10_2 + Q10_3 + Q10_4+ Q10_5+ Q10_6+ Q10_7 + Q10_8 + Q11_1 + Q11_2+  Q11_3+ Q11_4+ Q11_5+ Q11_6+ Q11_7+ Q11_8+ Q11_9+ Q12+ Q13+ Q14_1 + Q14_2 +Q14_3 +Q14_4 +Q14_5 +Q14_6 +Q14_7 +Q14_8 +Q14_9 + Q14_10 +Q14_11 +Q14_12 +Q14_13,
+                     data = cleaned_data_lca)
+
+summary(table_lca, title = "Summary Table for Baseline Information")
+```
+
+all of them are not statisically significant
+
+## Visualization 
+
+```{r}
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(class_label = recode_factor(best_model$predclass,
+                                     `1` = "Strength/Low-Diversity Preference",
+                                     `2` = "Holistic/Active Lifestyle Preference"))
+```
+
+
+Age
+```{r}
+library(ggplot2)
+ggplot(cleaned_data_lca, aes(x = class_label, y = Age, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "Age", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+Sex
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q4)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q4") +
+  theme_minimal()
+```
+
+
+Ethnicity
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q5)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q5") +
+  theme_minimal()
+```
+
+
+Race
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q6)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q6") +
+  theme_minimal()
+```
+
+
+What type of stroke do you have
+```{r}
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(Q7_1:Q7_7, ~ ifelse(. == 0, 1, 2)))   # 1 = No / 2 = Yes
+
+```
+
+
+```{r}
+
+radar_data <- cleaned_data_lca %>%
+  group_by(class) %>%   # or class_label if that's your variable
+  summarise(across(Q7_1:Q7_7, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+```
+
+```{r}
+colnames(radar_data)[-1] <- c(
+  "Ischemic Stroke",
+  "Hemorrhagic/Bleed",
+  "Mini-stroke/TIA",
+  "Other Stroke Type",
+  "Unknown",
+  "Multiple Stroke Types",
+  "No Stroke"
+)
+```
+
+```{r}
+unique_classes <- unique(na.omit(radar_data$class))
+
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+  par(mfrow = c(1,1))
+} else {
+  plot_radar_by_class(unique_classes)
+}
+```
+When was  your stroke
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q8)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q8") +
+  theme_minimal()
+```
+
+I have issues on this side of body
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q9)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q9") +
+  theme_minimal()
+```
+
+What body part is impacted 
+
+```{r}
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(Q10_1:Q10_8, ~ ifelse(. == 0, 1, 2)))
+
+radar_data <- cleaned_data_lca %>%
+  group_by(class) %>%   # or class_label if that's your variable
+  summarise(across(Q10_1:Q10_8, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+
+
+colnames(radar_data)[-1] <- c(
+  "Arm",
+  "Leg",
+  "Face",
+  "Trunk",
+  "Mouth (speech/swallow)",
+  "Eyes",
+  "Ears",
+  "None"
+)
+
+unique_classes <- unique(na.omit(radar_data$class))
+
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+  par(mfrow = c(1,1))
+} else {
+  plot_radar_by_class(unique_classes)
+}
+```
+
+
+What deficits do you have
+
+```{r}
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(Q11_1:Q11_9, ~ ifelse(. == 0, 1, 2)))
+
+radar_data <- cleaned_data_lca %>%
+  group_by(class) %>%   # or class_label if that's your variable
+  summarise(across(Q11_1:Q11_9, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+
+
+colnames(radar_data)[-1] <- c(
+  "Weakness",
+  "Fatigue",
+  "Eyesight",
+  "Hearing",
+  "Swallowing",
+  "Speech",
+  "Sensation loss",
+  "Pain",
+  "None"
+)
+
+unique_classes <- unique(na.omit(radar_data$class))
+
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+  par(mfrow = c(1,1))
+} else {
+  plot_radar_by_class(unique_classes)
+}
+```
+
+Do you need help from someone to fill the form
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q12)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q12") +
+  theme_minimal()
+```
+
+Do you regularly need help from someone
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q13)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q13") +
+  theme_minimal()
+```
+
+Other medical problems
+```{r}
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(Q14_1:Q14_13, ~ ifelse(. == 0, 1, 2)))
+
+radar_data <- cleaned_data_lca %>%
+  group_by(class) %>%   # or class_label if that's your variable
+  summarise(across(Q14_1:Q14_13, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+
+
+colnames(radar_data)[-1] <- c(
+  "Diabetes",
+  "Hypertension",
+  "Hyperlipidemia",
+  "Kidney disease",
+  "Heart disease",
+  "COPD",
+  "Asthma",
+  "Depression",
+  "Osteoarthritis",
+  "Cancer",
+  "Peripheral Vascular Disease",
+  "Other Neurological Conditions"
+)
+
+unique_classes <- unique(na.omit(radar_data$class))
+
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+  par(mfrow = c(1,1))
+} else {
+  plot_radar_by_class(unique_classes)
+}
+```
+International Physical Questionnaire （1-7）
+
+```{r}
+library(ggplot2)
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q19, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "days do vigorous physical activities", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q20)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q20") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q22, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "days do moderate physical activities", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q114)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q114") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q25, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "days do walking", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q115)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q115") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q116)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q116") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q16)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q16") +
+  theme_minimal()
+```
+
+If answered yes in previous question
+```{r}
+cleaned_data_lca_yes <- cleaned_data_lca %>%
+  filter(Q16 == "Yes")
+```
+
+
+```{r}
+cleaned_data_lca_no <- cleaned_data_lca_no %>%
+  filter(Q16 == "No")
+```
+
+
+What type of exercises do you perform (Mark all that apply)? 
+```{r}
+cleaned_data_lca_yes <- cleaned_data_lca_yes %>%
+  mutate(across(Q17_1:Q17_14, ~ ifelse(. == 0, 1, 2)))   # 1 = No / 2 = Yes
+
+```
+
+
+```{r}
+
+radar_data <- cleaned_data_lca_yes %>%
+  group_by(class) %>%   # or class_label if that's your variable
+  summarise(across(Q17_1:Q17_14, ~ mean(. == 2, na.rm = TRUE))) %>%
+  as.data.frame()
+```
+
+```{r}
+colnames(radar_data)[-1] <- c(
+  "Arm Strengthening", "Leg Strengthening", "Biking", "Treadmill/Walking", "Jogging/Running", "Elliptical", "NuStep", "Boxing", "Swimming", "Zumba", "Yoga", "Dancing", 
+  "Hiking", "Team Sports", "Tai Chi", "Active Video Gaming", "Other","None"
+)
+```
+
+```{r}
+unique_classes <- unique(na.omit(radar_data$class))
+
+if (length(unique_classes) > 1) {
+  par(mfrow = c(1, length(unique_classes)))
+  for (cls in unique_classes) {
+    plot_radar_by_class(cls)
+  }
+  par(mfrow = c(1,1))
+} else {
+  plot_radar_by_class(unique_classes)
+}
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q30, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_yes, aes(x = factor(class_label), fill = Q31)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q31") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_yes, aes(x = factor(class_label), fill = Q32)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q32") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q35)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q35") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q36)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q36") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q37)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q37") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q38)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q38") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q39)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q39") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q40)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q40") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q41)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q41") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q43)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q43") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q44)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q44") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q45)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q45") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q46)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q46") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q47)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q47") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q48)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q48") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q49)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q49") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q50)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q50") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q51)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q51") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q52)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q52") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q53)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q53") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q54)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q54") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q55)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q55") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q56)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q56") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca_no, aes(x = factor(class_label), fill = Q57)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q57") +
+  theme_minimal()
+```
+
+
+```{r,results='asis'}
+table_lca1 <- tableby(class ~ Q60 + Q61 + Q62 + Q63 + Q65 + Q66 + Q67 + Q68 + Q69 + Q70 + Q71 + Q72 + Q73 + Q74
+                      + Q77 + Q78 + Q79 + Q80,
+                     data = cleaned_data_lca,cat.simplify= TRUE, numeric.simplify = TRUE)
+
+summary(table_lca1, title = "Summary Table for Barriers to being physical active quiz")
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q80.0, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q81)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q81") +
+  theme_minimal()
+```
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q83)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q83") +
+  theme_minimal()
+```
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q99)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q99") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q86, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q87)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q87") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q88)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q88") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q90, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q118)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q118") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q92)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q92") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q94, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q119)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q119") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q96)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q96") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q100)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q100") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q102, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q120)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q120") +
+  theme_minimal()
+```
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q104)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q104") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q106, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q121)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q121") +
+  theme_minimal()
+```
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q108)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q108") +
+  theme_minimal()
+```
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = class_label, y = Q110, fill = class_label)) +
+  geom_boxplot() +
+  labs(x = "Latent Class", y = "how many days per week", fill = "Exercise Preference Class") +
+  theme_minimal()
+```
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q122)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q122") +
+  theme_minimal()
+```
+
+
+
+```{r}
+ggplot(cleaned_data_lca, aes(x = factor(class_label), fill = Q112)) +
+  geom_bar(position = "fill") +
+  labs(x = "Latent Class", y = "Proportion", fill = "Q112") +
+  theme_minimal()
+```
+
+```{r}
+library(dplyr)
+vars_to_recode <- c(paste0("Q", 35:40), paste0("Q", 43:57))
+
+# Recode values
+cleaned_data_lca_no <- cleaned_data_lca_no %>%
+  mutate(across(all_of(vars_to_recode), ~ case_when(
+    . == "Very likely" ~ 1,
+    . == "Somewhat likely" ~ 2,
+    . == "Somewhat unlikely" ~ 3,
+    . == "Very unlikely" ~ 4,
+    . == 0 ~ NA_real_,   
+    TRUE ~ as.numeric(.)
+  )))
+```
+
+```{r,results='asis'}
+library(arsenal)
+tab4 <- tableby(class_label ~ Q35+ Q36+ Q37+ Q38+ Q39+ Q40+ Q43+ Q44+ Q45+ Q46+ Q47+ Q48 + Q49+ Q50+ Q51 + Q52+ Q53
+                + Q54 + Q55 + Q56 + Q57,data=cleaned_data_lca_no ,cat.numeric= TRUE)
+
+summary(tab4, title = "Summary Table for Barriers to being Active Quiz")
+```
+
+```{r}
+vars_to_recode <- paste0("Q", 60:74)
+
+# Recode Likert responses into numeric values
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(all_of(vars_to_recode), ~ case_when(
+    . == "Strongly disagree" ~ 1,
+    . == "Disagree" ~ 2,
+    . == "Slightly disagree" ~ 3,
+    . == "Slightly agree" ~ 4,
+    . == "Agree" ~ 5,
+    . == "Strongly agree" ~ 6,
+    TRUE ~ as.numeric(.)
+  )))
+```
+
+```{r,results='asis'}
+library(arsenal)
+tab5 <- tableby(class_label ~ Q60+ Q61+ Q62+ Q63+ Q65+ Q66+ Q67+ Q68+ Q69+ Q70+ Q71 + Q72+ Q73+ Q74,data=cleaned_data_lca ,cat.numeric= TRUE)
+
+summary(tab5, title = "Summary Table for BAPAS")
+```
+
+```{r}
+vars_to_recode <- paste0("Q", 77:80)
+
+# Recode Likert responses into numeric values
+cleaned_data_lca <- cleaned_data_lca %>%
+  mutate(across(all_of(vars_to_recode), ~ case_when(
+    . == "Strongly disagree" ~ 1,
+    . == "Disagree" ~ 2,
+    . == "Neutral" ~ 3,
+    . == "Agree" ~ 4,
+    . == "Strongly agree" ~ 5,
+    TRUE ~ as.numeric(.)
+  )))
+```
+
+```{r,results='asis'}
+library(arsenal)
+tab6 <- tableby(class_label ~ Q77+ Q78+ Q79+ Q80, data=cleaned_data_lca ,cat.numeric= TRUE)
+
+summary(tab6)
+```
+
+
